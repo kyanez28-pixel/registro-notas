@@ -3911,6 +3911,7 @@ body.in-focus-mode {
           <option value="prom-sum">Aporte Sumativo / Examen 30% (Ponderado)</option>
           <option value="raw-sum">Promedio Sumativo Base (s/10 pts)</option>
           <option value="prom-pi">Proyecto Interdisciplinar: Pienso, Creo y Actúo con la IA</option>
+          <option value="exam-only">📝 Nota del Examen / Evaluación Sumativa (s/10)</option>
           <option value="prom-week">Promedio de una Semana Específica</option>
           <option value="col">Actividad Individual (Lección, Tarea, Taller...)</option>
           <option value="all-mats">📊 Consolidado Completo (Todas las Asignaturas)</option>
@@ -17538,6 +17539,44 @@ function getStudentPiScore(si, mName) {
   return '';
 }
 
+function getStudentExamScore(si, mName) {
+  const mat = S.mats[mName] || S.mats[getMats()[0]];
+  if (!mat) return '';
+  const g = (mat.grades && mat.grades[si]) ? mat.grades[si] : {};
+
+  // 1. Buscar la columna de Examen / Evaluación Sumativa dentro del bloque EVALUACIÓN SUMATIVA (30%)
+  const examVals = [];
+  let specialVal = '';
+  (mat.weeks || []).forEach((w, wi) => {
+    const wName = getWeekName(w);
+    const isSumW = (wi > 0 && /SUMATIV|EXAMEN/i.test(wName) && !/NUTRI-VIDA/i.test(wName));
+    (mat.cols[wName] || []).forEach(c => {
+      const ident = ((c.name || '') + ' ' + (c.desc || '')).toUpperCase();
+      const isPi = c.type === 'PI' || /\bPI\b|PROYECTO/.test(ident);
+      if (isPi) return;
+      const isExamCol = (c.type === 'PS' || c.type === 'EX' || /\bEV\b|EXAMEN|SUMATIV/.test(ident)) || (isSumW && !isPi);
+      if (!isExamCol) return;
+
+      const v = g[wName + '||' + c.name];
+      if (v === undefined || v === null || v === '') return;
+      const n = parseFloat(String(v).replace(',', '.'));
+      if (!isNaN(n)) examVals.push(n);
+      else if (!specialVal) specialVal = String(v).trim();
+    });
+  });
+
+  if (examVals.length > 0) {
+    return trunc2(examVals.reduce((a, b) => a + b, 0) / examVals.length);
+  }
+  if (specialVal) return specialVal;
+
+  // 2. Si el estudiante está exonerado (Formativo >= 9.50) y aún no tiene nota física digitada, corresponde 10.00
+  const calc = getStudentTrimestreCalc(si, mName);
+  if (calc && calc.isExonerated) return '10.00';
+
+  return '';
+}
+
 function expInit() {
   const matSel = document.getElementById('expMat');
   if (!matSel) return;
@@ -17640,6 +17679,8 @@ function expGetRowsData() {
       rawVal = calc.sumAvg === '—' ? '' : calc.sumAvg;
     } else if (type === 'prom-pi') {
       rawVal = getStudentPiScore(si, mName);
+    } else if (type === 'exam-only') {
+      rawVal = getStudentExamScore(si, mName);
     } else if (type === 'prom-week') {
       const wAvg = getStudentWeekAvg(si, mName, weekName);
       rawVal = wAvg !== null ? wAvg : '';
@@ -17688,7 +17729,7 @@ function expRefresh() {
   } else {
     const valHeaderLabel = data.type === 'prom-pi'
       ? 'Promedio Final PI (/10)'
-      : `Valor (${escHTML(data.mName)})`;
+      : (data.type === 'exam-only' ? `Nota Examen (${escHTML(data.mName)})` : `Valor (${escHTML(data.mName)})`);
     if (thead) {
       thead.innerHTML = `
         <tr>
@@ -17717,7 +17758,9 @@ function expRefresh() {
     const vals = data.rows.map(r => r.val);
     const label = data.isAllMats
       ? 'Consolidado'
-      : (data.type === 'prom-pi' ? 'PROYECTO INTERDISCIPLINAR (PROMEDIO FINAL)' : `${data.mName} (${data.type})`);
+      : (data.type === 'prom-pi'
+          ? 'PROYECTO INTERDISCIPLINAR (PROMEDIO FINAL)'
+          : (data.type === 'exam-only' ? `${data.mName} (EXAMEN SUMATIVO)` : `${data.mName} (${data.type})`));
     const script = expBuildOrozcoScript(vals, label);
     const bLink = document.getElementById('bookmarkletLink');
     if (bLink) bLink.href = 'javascript:' + encodeURIComponent(script);
