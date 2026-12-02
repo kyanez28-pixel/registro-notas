@@ -17508,30 +17508,31 @@ function getStudentActivityGrade(si, mName, weekName, colName) {
 }
 
 function getStudentPiScore(si, mName) {
-  if (S.pi) {
-    try { ensurePi(); } catch(e){}
-    if (mName && S.pi.grades && S.pi.grades[mName] && S.pi.grades[mName][si]) {
-      const mg = S.pi.grades[mName][si];
-      if (mg._direct !== undefined && mg._direct !== '') return String(mg._direct);
-    }
-    if (S.pi.mats && S.pi.grades) {
-      const matNotas = [];
-      S.pi.mats.forEach(mSub => {
-        const subMg = (S.pi.grades[mSub] && S.pi.grades[mSub][si]) ? S.pi.grades[mSub][si] : {};
-        if (subMg._direct !== undefined && subMg._direct !== '') {
-          const n = parseFloat(subMg._direct);
-          if (!isNaN(n)) matNotas.push(n);
-        }
-      });
-      if (matNotas.length > 0) return trunc2(matNotas.reduce((a,b)=>a+b,0)/matNotas.length);
-    }
+  // Usar siempre el cálculo oficial del Proyecto Interdisciplinar ("Pienso, Creo y Actúo con la IA")
+  // para devolver el PROMEDIO FINAL DEL PROYECTO (nota /10 de las 7 materias).
+  if (typeof calcStudentPi === 'function' && S.pi) {
+    try {
+      const piCalc = calcStudentPi(si);
+      if (piCalc && piCalc.piNota !== null && piCalc.piNota !== undefined && piCalc.piNota !== '') {
+        return String(piCalc.piNota);
+      }
+    } catch (e) {}
   }
+
+  // Respaldo: buscar columna PI dentro del bloque EVALUACIÓN SUMATIVA (30%) de la materia
   const mat = S.mats[mName] || S.mats[getMats()[0]];
   if (mat && mat.weeks && mat.weeks.length > 0) {
-    const w0Name = getWeekName(mat.weeks[0]);
-    if (/PROYECTO|NUTRI/i.test(w0Name)) {
-      const avg = getStudentWeekAvg(si, mName || getMats()[0], w0Name);
-      if (avg !== null) return avg;
+    const sumWeek = mat.weeks.find((w, idx) => idx > 0 && /SUMATIV|EXAMEN TRIMESTRAL/i.test(getWeekName(w)));
+    if (sumWeek) {
+      const swName = getWeekName(sumWeek);
+      const piCol = (mat.cols[swName] || []).find(c => c.type === 'PI' || /\bPI\b|PROYECTO/i.test((c.name || '') + ' ' + (c.desc || '')));
+      if (piCol) {
+        const v = mat.grades?.[si]?.[swName + '||' + piCol.name];
+        if (v !== undefined && v !== null && v !== '') {
+          const n = parseFloat(String(v).replace(',', '.'));
+          if (!isNaN(n)) return trunc2(n);
+        }
+      }
     }
   }
   return '';
@@ -17685,12 +17686,15 @@ function expRefresh() {
       </tr>
     `).join('');
   } else {
+    const valHeaderLabel = data.type === 'prom-pi'
+      ? 'Promedio Final PI (/10)'
+      : `Valor (${escHTML(data.mName)})`;
     if (thead) {
       thead.innerHTML = `
         <tr>
           <th style="width:40px">#</th>
           <th>Estudiante</th>
-          <th id="expValHeader" style="width:140px;text-align:center">Valor (${escHTML(data.mName)})</th>
+          <th id="expValHeader" style="width:170px;text-align:center">${valHeaderLabel}</th>
           <th style="width:60px;text-align:center">Copiar</th>
         </tr>
       `;
@@ -17705,6 +17709,20 @@ function expRefresh() {
         </td>
       </tr>
     `).join('');
+  }
+
+  // Si el panel de Auto-Relleno para Sistema Orozco está abierto, sincronizar su etiqueta y marcador al instante
+  const autoPanel = document.getElementById('expAutoPanel');
+  if (autoPanel && autoPanel.style.display !== 'none') {
+    const vals = data.rows.map(r => r.val);
+    const label = data.isAllMats
+      ? 'Consolidado'
+      : (data.type === 'prom-pi' ? 'PROYECTO INTERDISCIPLINAR (PROMEDIO FINAL)' : `${data.mName} (${data.type})`);
+    const script = expBuildOrozcoScript(vals, label);
+    const bLink = document.getElementById('bookmarkletLink');
+    if (bLink) bLink.href = 'javascript:' + encodeURIComponent(script);
+    const badge = document.getElementById('expAutoBadge');
+    if (badge) badge.textContent = label;
   }
 }
 
