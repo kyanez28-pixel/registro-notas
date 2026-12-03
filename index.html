@@ -3336,12 +3336,6 @@ body.in-focus-mode {
         <span class="sidebar-btn-badge" style="background:#dcfce7;color:#15803d;border-color:#86efac">2do T.</span>
       </button>
 
-      <button id="viewDiagnostico" class="sidebar-btn" onclick="switchView('diagnostico')" title="Evaluación Diagnóstica y Sistema de Resultados Pedagógicos (Fases Conecta y Nivela)">
-        <span class="sidebar-btn-icon">🎯</span>
-        <span class="sidebar-btn-text">Eval. Diagnóstica</span>
-        <span class="sidebar-btn-badge" style="background:#dbeafe;color:#1e40af;border-color:#bfdbfe">Conecta</span>
-      </button>
-
       <button id="viewEstudiantes" class="sidebar-btn" onclick="switchView('estudiantes')" title="Matriz general de datos de estudiantes, representantes y fichas">
         <span class="sidebar-btn-icon">👥</span>
         <span class="sidebar-btn-text">Matriz Estudiantes</span>
@@ -3639,13 +3633,13 @@ body.in-focus-mode {
 
 <!-- ── BOTTOM NAVIGATION BAR (MÓVIL) ── -->
 <nav id="mobileNav" role="navigation" aria-label="Navegación principal">
-  <button class="mob-nav-btn active" id="mnNotas" onclick="mobileSwitchView('notas')">
+  <button class="mob-nav-btn active" id="mnNotas" onclick="openTrimestreSection('1er Trimestre')">
     <span class="mob-nav-icon">📋</span>
-    <span class="mob-nav-label">Notas</span>
+    <span class="mob-nav-label">1er Trim.</span>
   </button>
-  <button class="mob-nav-btn" id="mnDiagnostico" onclick="mobileSwitchView('diagnostico')">
-    <span class="mob-nav-icon">🎯</span>
-    <span class="mob-nav-label">Diagnóstico</span>
+  <button class="mob-nav-btn" id="mnNotasT2" onclick="openTrimestreSection('2do Trimestre')">
+    <span class="mob-nav-icon">📗</span>
+    <span class="mob-nav-label">2do Trim.</span>
   </button>
   <button class="mob-nav-btn" id="mnEstudiantes" onclick="mobileSwitchView('estudiantes')">
     <span class="mob-nav-icon">👥</span>
