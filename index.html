@@ -1167,9 +1167,11 @@ td.cell-low { background: #fef2f2 !important; border: 1.5px solid #ef4444 !impor
 td.cell-low input.gi { color: #dc2626 !important; font-weight: 900; }
 td.cell-low::after { content: '✗'; position: absolute; top: 1px; right: 2px; font-size: 0.6rem; color: #ef4444; font-weight: 900; }
 
-td.cell-rec { background: #f0fdf4 !important; border: 1.5px solid #22c55e !important; position: relative; animation: recPulse .6s ease; }
-td.cell-rec input.gi { color: #15803d !important; font-weight: 900; }
-td.cell-rec::after { content: '✓'; position: absolute; top: 1px; right: 2px; font-size: 0.6rem; color: #16a34a; font-weight: 900; }
+td.cell-rec { background: #f3e8ff !important; border: 1.5px solid #9333ea !important; position: relative; animation: recPulse .6s ease; }
+html body td.cell-rec input.gi { color: #7e22ce !important; font-weight: 900; }
+td.cell-rec::after { content: '↑'; position: absolute; top: 1px; right: 2px; font-size: 0.65rem; color: #9333ea; font-weight: 900; }
+html body.dark td.cell-rec { background: rgba(147,51,234,0.28) !important; border-color: #a855f7 !important; }
+html body.dark td.cell-rec input.gi { color: #d8b4fe !important; }
 /* ── ESCALA DE COLORES POR NOTA: 10 Verde · 9 Turquesa · 8 Azul · 7 Tomate · 6 o menos Rojo ── */
 html body td.gcx.gc10 { background: #dcfce7 !important; color: #15803d !important; }
 html body td.gcx.gc9  { background: #ccfbf1 !important; color: #0f766e !important; }
@@ -11938,11 +11940,11 @@ function renderTable() {
         const cls = v !== '' && !isNaN(n) ? (n < 7 ? 'glo' : 'ghi') : '';
         const specCls = specialCls(v);
         const tdCls = specCls ? specCls : (v !== '' && !isNaN(n) ? (n < 7 ? 'cell-low' : (isRecovered(si, wName, col.name) ? 'cell-rec' : '')) : '');
-        const tier = specCls ? '' : gradeTier(v);
+        const tier = (specCls || tdCls === 'cell-rec') ? '' : gradeTier(v);
         const tdBg = (tdCls || tier) ? '' : cellBg;
 
         return `<td class="${tdCls}${tier ? ' gcx ' + tier : ''}" data-orig-bg="${escVal(cellBg)}" style="${isColHidden?'display:none;':''}background:${tdBg}">
-          <input class="gi ${specCls ? '' : cls} ${tier}" type="text" inputmode="decimal"
+          <input class="gi ${specCls || tdCls === 'cell-rec' ? '' : cls} ${tier}" type="text" inputmode="decimal" ${tdCls === 'cell-rec' ? 'title="🟣 Nota recuperada (mejora)"' : ''}
             value="${escVal(v)}"
             onpaste="handleMainTablePaste(event, ${si}, '${esc(wName)}', '${esc(col.name)}')"
             onchange="upd(${si},'${esc(wName)}','${esc(col.name)}',this.value)"
