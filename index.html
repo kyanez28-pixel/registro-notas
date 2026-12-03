@@ -3301,10 +3301,16 @@ body.in-focus-mode {
         <span>Módulos del Sistema</span>
       </div>
 
-      <button id="viewNotas" class="sidebar-btn active" onclick="switchView('notas')" title="Registro de Notas Formativas (70%) y Sumativas (30%)">
+      <button id="viewNotas" class="sidebar-btn active" onclick="openTrimestreSection('1er Trimestre')" title="Registro de Notas del 1er Trimestre (70% Formativo + 30% Sumativo)">
         <span class="sidebar-btn-icon">📋</span>
-        <span class="sidebar-btn-text">Calificaciones</span>
-        <span class="sidebar-btn-badge">70/30</span>
+        <span class="sidebar-btn-text">Calificaciones 1er T.</span>
+        <span class="sidebar-btn-badge">1er T.</span>
+      </button>
+
+      <button id="viewNotasT2" class="sidebar-btn" onclick="openTrimestreSection('2do Trimestre')" title="Nueva sección del 2do Trimestre empezando desde 0 (70% Formativo + 30% Sumativo)">
+        <span class="sidebar-btn-icon">📗</span>
+        <span class="sidebar-btn-text">Calificaciones 2do T.</span>
+        <span class="sidebar-btn-badge" style="background:#dcfce7;color:#15803d;border-color:#86efac">2do T.</span>
       </button>
 
       <button id="viewDiagnostico" class="sidebar-btn" onclick="switchView('diagnostico')" title="Evaluación Diagnóstica y Sistema de Resultados Pedagógicos (Fases Conecta y Nivela)">
@@ -3634,6 +3640,16 @@ body.in-focus-mode {
 
 <!-- ── VISTA: NOTAS (CALIFICACIONES 70/30 & CUALITATIVAS) ── -->
 <div class="content" id="viewNotasPanel">
+
+  <!-- Selector Rápido de Trimestre (1er Trimestre / 2do Trimestre desde 0) -->
+  <div id="trimestreTabsBar" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;padding:7px 12px;background:var(--bg-card);border:1.5px solid var(--border-color);border-radius:var(--radius-sm);box-shadow:var(--shadow-xs)">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap" id="trimestrePillsWrap"></div>
+    <div style="display:flex;align-items:center;gap:6px">
+      <button class="btn btn-outline" onclick="openManageTrimestres()" style="padding:4px 10px;font-size:0.74rem;font-weight:800" title="Administrar, crear o eliminar trimestres">
+        ⚙️ Gestionar Trimestres
+      </button>
+    </div>
+  </div>
 
   <!-- Pestañas de Materias -->
   <div class="tabs-container" style="margin-bottom:12px;border-radius:var(--radius-sm)">
@@ -10855,6 +10871,13 @@ const OFFICIAL_6WEEKS_BACKUP = {"Artística": {"weeks": [{"destreza": "", "name"
 
 function restoreOfficial6Weeks(manual) {
   if (!S || !S.mats) return false;
+  const activeTrim = S.currentTrimestre || S.periodo || '1er Trimestre';
+  if (activeTrim !== '1er Trimestre') {
+    if (manual) {
+      toast(`ℹ️ "Restaurar Sem. 1-6" corresponde solo al 1er Trimestre (estás en ${activeTrim}).`, '#2563eb');
+    }
+    return false;
+  }
   if (manual && typeof histPushSnapshot === 'function') {
     histPushSnapshot('Restaurar Semanas 1 a 6');
   }
@@ -11208,6 +11231,16 @@ var _lastLocalChangeTime = 0;
 function saveData(manual, isAuto) {
   if (_isRemoteSyncing) return;
   if (!isAuto) _lastLocalChangeTime = Date.now();
+  if (S && S.trimestres) {
+    const curT = S.currentTrimestre || S.periodo || '1er Trimestre';
+    S.trimestres[curT] = {
+      mats: JSON.parse(JSON.stringify(S.mats || {})),
+      pi: JSON.parse(JSON.stringify(S.pi || {})),
+      recovered: JSON.parse(JSON.stringify(S.recovered || {})),
+      weekColors: JSON.parse(JSON.stringify(S.weekColors || {})),
+      hiddenCols: JSON.parse(JSON.stringify(S.hiddenCols || {}))
+    };
+  }
   if (S && S.asistencia) {
     saveAttendanceVault(S.asistencia);
   }
@@ -11593,6 +11626,7 @@ function renderHeaderInfo() {
   if (g) g.value = S.grado || '';
   if (a) a.value = S.anio  || '';
   if (p) p.textContent = (S.currentTrimestre || S.periodo || '1er Trimestre') + ' ✎';
+  if (typeof renderTrimestreBar === 'function') renderTrimestreBar();
 }
 
 function renderTabs() {
@@ -14096,6 +14130,18 @@ function switchView(v) {
       else btn.classList.remove('active');
     }
   });
+  const btnT1 = document.getElementById('viewNotas');
+  const btnT2 = document.getElementById('viewNotasT2');
+  if (btnT1 && btnT2) {
+    const curT = (S && (S.currentTrimestre || S.periodo)) || '1er Trimestre';
+    if (v === 'notas') {
+      btnT1.classList.toggle('active', curT !== '2do Trimestre');
+      btnT2.classList.toggle('active', curT === '2do Trimestre');
+    } else {
+      btnT1.classList.remove('active');
+      btnT2.classList.remove('active');
+    }
+  }
 
   // Actualizar títulos e información en la barra superior móvil
   const viewMeta = {
@@ -28089,57 +28135,172 @@ function printRubrica() {
 // ══════════════════════════════════════════════════════
 //  GESTIÓN DE TRIMESTRES (1ER, 2DO, 3ER TRIMESTRE INDEPENDIENTES)
 // ══════════════════════════════════════════════════════
+function buildCleanTrimestreMats() {
+  const newMats = {};
+  getMats().forEach(m => {
+    const isQual = isQualitativeMat(m);
+    const weeks = isQual
+      ? [{ name: 'SEMANA 1', destreza: '' }]
+      : [
+          { name: 'SEMANA 1', destreza: '' },
+          { name: 'EVALUACIÓN SUMATIVA', destreza: '30% (Proyecto + Ev. Sumativa)' }
+        ];
+    const cols = {
+      'SEMANA 1': [
+        { name: 'A1', desc: 'Actividad 1', type: 'AC', cat: 'form', date: '', color: null }
+      ]
+    };
+    if (!isQual) {
+      cols['EVALUACIÓN SUMATIVA'] = [
+        { name: 'PI', desc: 'PROYECTO INTERDISCIPLINAR: PIENSO, CREO Y ACTÚO CON LA IA', type: 'PI', cat: 'sum', date: '', color: '#d97706' },
+        { name: 'EV', desc: 'EVALUACIÓN SUMATIVA / EXAMEN TRIMESTRAL', type: 'PS', cat: 'sum', date: '', color: '#16a34a' }
+      ];
+    }
+    newMats[m] = { weeks, cols, grades: {} };
+    S.students.forEach((_, i) => { newMats[m].grades[i] = {}; });
+  });
+  return newMats;
+}
+
+function buildCleanTrimestrePi() {
+  const mats = (typeof PI_OFFICIAL_MATS !== 'undefined') ? [...PI_OFFICIAL_MATS] : [
+    'Matemáticas', 'Lengua y Literatura', 'Ciencias Naturales',
+    'Estudios Sociales', 'Educación Artística', 'Educación Física', 'Inglés'
+  ];
+  const subjectInsumos = {};
+  const grades = {};
+  mats.forEach(m => {
+    subjectInsumos[m] = [{ id: 'ins_1', name: 'Insumo 1' }];
+    grades[m] = {};
+    S.students.forEach((_, si) => { grades[m][si] = {}; });
+  });
+  return {
+    config: {
+      titulo: 'Pienso, Creo y Actúo con la IA: Ciudadanos Digitales Éticos',
+      tema: 'Inteligencia Artificial, Ética y Transformación Digital — Galería-Feria de Ciudadanía Digital',
+      fecha: 'Anual (3 Trimestres / 6 Semanas Intensivas)',
+      syncMode: 'total'
+    },
+    mats,
+    subjectInsumos,
+    collapsedMats: {},
+    grades
+  };
+}
+
 function ensureTrimestres() {
   if (!S.trimestres) S.trimestres = {};
   const curName = S.currentTrimestre || S.periodo || '1er Trimestre';
   if (!S.trimestres[curName]) {
     S.trimestres[curName] = {
       mats: JSON.parse(JSON.stringify(S.mats || {})),
-      asistencia: JSON.parse(JSON.stringify(S.asistencia || {})),
-      pi: JSON.parse(JSON.stringify(S.pi || {}))
+      pi: JSON.parse(JSON.stringify(S.pi || {})),
+      recovered: JSON.parse(JSON.stringify(S.recovered || {})),
+      weekColors: JSON.parse(JSON.stringify(S.weekColors || {})),
+      hiddenCols: JSON.parse(JSON.stringify(S.hiddenCols || {}))
     };
   }
   S.currentTrimestre = S.currentTrimestre || curName;
   S.periodo = S.currentTrimestre;
 }
 
+function renderTrimestreBar() {
+  const wrap = document.getElementById('trimestrePillsWrap');
+  if (!wrap) return;
+  ensureTrimestres();
+  const cur = S.currentTrimestre || '1er Trimestre';
+  const existingKeys = Object.keys(S.trimestres);
+  const displayTrimestres = [...new Set(['1er Trimestre', '2do Trimestre', ...existingKeys])];
+
+  wrap.innerHTML = `<span style="font-size:0.74rem;font-weight:900;color:var(--text-muted);margin-right:4px">📅 TRIMESTRE ACTIVO:</span>` +
+    displayTrimestres.map(tName => {
+      const isActive = tName === cur;
+      const exists = !!S.trimestres[tName];
+      const isT2 = tName === '2do Trimestre';
+      const icon = tName === '1er Trimestre' ? '📘' : (isT2 ? '📗' : '📙');
+      const activeBg = isT2 ? '#15803d' : '#1d4ed8';
+      const style = isActive
+        ? `background:${activeBg};color:#fff;border:1.5px solid ${activeBg};font-weight:900;padding:4px 12px;border-radius:99px;font-size:0.78rem;box-shadow:0 2px 6px rgba(0,0,0,0.14)`
+        : `background:var(--bg-card-subtle);color:var(--text-main);border:1.5px solid var(--border-color);font-weight:700;padding:4px 12px;border-radius:99px;font-size:0.78rem`;
+      const tag = (!exists && isT2) ? ' <span style="font-size:0.65rem;background:#dcfce7;color:#15803d;padding:1px 6px;border-radius:99px;margin-left:3px">De 0</span>' : '';
+      return `<button class="btn" style="${style}" onclick="openTrimestreSection('${esc(tName)}')">${icon} ${escHTML(tName)}${tag}</button>`;
+    }).join('');
+
+  // Sincronizar resaltado de botones del sidebar
+  const notesPanel = document.getElementById('viewNotasPanel');
+  const isNotesVisible = notesPanel && notesPanel.style.display !== 'none';
+  const btnT1 = document.getElementById('viewNotas');
+  const btnT2 = document.getElementById('viewNotasT2');
+  if (btnT1 && btnT2 && isNotesVisible) {
+    btnT1.classList.toggle('active', cur !== '2do Trimestre');
+    btnT2.classList.toggle('active', cur === '2do Trimestre');
+  }
+}
+
+function openTrimestreSection(targetName) {
+  ensureTrimestres();
+  const cur = S.currentTrimestre || '1er Trimestre';
+  if (cur !== targetName) {
+    switchTrimestre(targetName);
+  }
+  switchView('notas');
+  renderTrimestreBar();
+  if (typeof closeMobileSidebar === 'function') closeMobileSidebar();
+}
+
 function switchTrimestre(targetName) {
   ensureTrimestres();
   const cur = S.currentTrimestre || '1er Trimestre';
 
-  // Guardar estado del trimestre actual antes de cambiar
+  // Guardar estado completo del trimestre actual antes de cambiar
   S.trimestres[cur] = {
-    mats: JSON.parse(JSON.stringify(S.mats)),
-    asistencia: JSON.parse(JSON.stringify(S.asistencia || {})),
-    pi: JSON.parse(JSON.stringify(S.pi || {}))
+    mats: JSON.parse(JSON.stringify(S.mats || {})),
+    pi: JSON.parse(JSON.stringify(S.pi || {})),
+    recovered: JSON.parse(JSON.stringify(S.recovered || {})),
+    weekColors: JSON.parse(JSON.stringify(S.weekColors || {})),
+    hiddenCols: JSON.parse(JSON.stringify(S.hiddenCols || {}))
   };
 
-  // Si el trimestre destino no existe, crearlo
+  // Si el trimestre destino no existe aún, crearlo LIMPIO DESDE 0
   if (!S.trimestres[targetName]) {
-    createTrimestre(targetName, 'copy');
+    createTrimestre(targetName, 'clean');
     return;
   }
 
-  // Cargar datos del trimestre seleccionado
+  // Cargar datos del trimestre seleccionado (manteniendo la asistencia histórica por fecha intacta)
   const tData = S.trimestres[targetName];
-  S.mats = JSON.parse(JSON.stringify(tData.mats));
-  S.asistencia = JSON.parse(JSON.stringify(tData.asistencia || {}));
-  S.pi = JSON.parse(JSON.stringify(tData.pi || {}));
+  S.mats = JSON.parse(JSON.stringify(tData.mats || buildCleanTrimestreMats()));
+  S.pi = JSON.parse(JSON.stringify(tData.pi || buildCleanTrimestrePi()));
+  S.recovered = JSON.parse(JSON.stringify(tData.recovered || {}));
+  S.weekColors = JSON.parse(JSON.stringify(tData.weekColors || {}));
+  S.hiddenCols = JSON.parse(JSON.stringify(tData.hiddenCols || {}));
   S.currentTrimestre = targetName;
   S.periodo = targetName;
 
+  if (typeof HIST !== 'undefined') { HIST.stack = []; HIST.future = []; updateUndoButtons(); }
   saveData();
   render();
-  toast(`✔ Cambiado a ${targetName}`, '#16a34a');
+  if (typeof renderPi === 'function') renderPi();
+  toast(`✔ Cambiado a ${targetName} (tus datos del ${cur} están guardados)`, '#16a34a');
 }
 
 function createTrimestre(name, mode) {
   ensureTrimestres();
-  let newMats = {};
+  const cur = S.currentTrimestre || '1er Trimestre';
 
+  // Respaldar primero el trimestre actual antes de cambiar al nuevo
+  S.trimestres[cur] = {
+    mats: JSON.parse(JSON.stringify(S.mats || {})),
+    pi: JSON.parse(JSON.stringify(S.pi || {})),
+    recovered: JSON.parse(JSON.stringify(S.recovered || {})),
+    weekColors: JSON.parse(JSON.stringify(S.weekColors || {})),
+    hiddenCols: JSON.parse(JSON.stringify(S.hiddenCols || {}))
+  };
+
+  let newMats = {};
   if (mode === 'copy') {
     getMats().forEach(m => {
-      const curMat = S.mats[m] || { weeks: [...DEFAULT_WEEKS], cols: JSON.parse(JSON.stringify(DEFAULT_COLS)) };
+      const curMat = S.mats[m] || { weeks: [{ name: 'SEMANA 1', destreza: '' }], cols: { 'SEMANA 1': [{ name: 'A1', desc: 'Actividad 1', type: 'AC', cat: 'form', date: '', color: null }] } };
       newMats[m] = {
         weeks: JSON.parse(JSON.stringify(curMat.weeks)),
         cols: JSON.parse(JSON.stringify(curMat.cols)),
@@ -28148,27 +28309,31 @@ function createTrimestre(name, mode) {
       S.students.forEach((_, i) => { newMats[m].grades[i] = {}; });
     });
   } else {
-    getMats().forEach(m => {
-      newMats[m] = { weeks: [...DEFAULT_WEEKS], cols: JSON.parse(JSON.stringify(DEFAULT_COLS)), grades: {} };
-      S.students.forEach((_, i) => { newMats[m].grades[i] = {}; });
-    });
+    newMats = buildCleanTrimestreMats();
   }
 
+  const cleanPi = buildCleanTrimestrePi();
   S.trimestres[name] = {
     mats: newMats,
-    asistencia: {},
-    pi: {}
+    pi: cleanPi,
+    recovered: {},
+    weekColors: {},
+    hiddenCols: {}
   };
 
-  S.mats = newMats;
-  S.asistencia = {};
-  S.pi = {};
+  S.mats = JSON.parse(JSON.stringify(newMats));
+  S.pi = JSON.parse(JSON.stringify(cleanPi));
+  S.recovered = {};
+  S.weekColors = {};
+  S.hiddenCols = {};
   S.currentTrimestre = name;
   S.periodo = name;
 
+  if (typeof HIST !== 'undefined') { HIST.stack = []; HIST.future = []; updateUndoButtons(); }
   saveData();
   render();
-  toast(`🎉 ¡${name} creado e ingresado!`, '#16a34a');
+  if (typeof renderPi === 'function') renderPi();
+  toast(`🎉 ¡${name} creado desde 0! (El ${cur} quedó guardado intacto)`, '#16a34a');
 }
 
 function deleteTrimestre(name) {
@@ -28229,8 +28394,8 @@ function openManageTrimestres() {
       
       <label style="margin-top:8px">Estructura Inicial de Materias/Actividades</label>
       <select id="mNewTrimMode">
-        <option value="copy" selected>Copiar semanas y actividades del trimestre anterior (sin notas)</option>
-        <option value="clean">Empezar con estructura limpia por defecto</option>
+        <option value="clean" selected>Empezar desde 0 (Semana 1 + Ev. Sumativa 30%, sin notas)</option>
+        <option value="copy">Copiar semanas y actividades del trimestre anterior (sin notas)</option>
       </select>
     </div>
     `,

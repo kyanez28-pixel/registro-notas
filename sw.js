@@ -1,6 +1,6 @@
 // Service Worker para PWA — Registro de Notas
 const CACHE_NAME = 'registro-notas-v137';
-const CACHE_NAME = 'registro-notas-v140';
+const CACHE_NAME = 'registro-notas-v141';
 const ASSETS = [
   './',
   './index.html',
