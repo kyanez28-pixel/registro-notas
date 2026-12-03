@@ -17155,6 +17155,11 @@ function printStudentProgressReportPDF(si) {
           </tbody>
         </table>
 
+        <!-- ══ SECCIÓN OFICIAL: NOVEDADES REGISTRADAS EN HORA CLASE ══ -->
+        <div class="novedades-clase-box" style="margin-top:10px;margin-bottom:8px;page-break-inside:avoid;break-inside:avoid">
+          ${typeof buildNovedadesClasePrintHTML === 'function' ? buildNovedadesClasePrintHTML(si) : ''}
+        </div>
+
         <!-- ══ SECCIÓN OFICIAL: HISTORIAL DE ATENCIÓN A PADRES & ACUERDOS DE COMPROMISO ══ -->
         <div class="atencion-history-box" style="margin-top:10px;margin-bottom:8px;page-break-inside:avoid;break-inside:avoid">
           <div style="font-size:0.78rem;font-weight:900;color:#0f172a;margin-bottom:4px;border-bottom:1px solid #cbd5e1;padding-bottom:2px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">
@@ -17190,6 +17195,190 @@ function printStudentProgressReportPDF(si) {
     </html>
   `);
   w.document.close();
+}
+
+// ══════════════════════════════════════════════════════
+//  NOVEDADES EN HORA CLASE (LIBRETAS + IMPRESIÓN PDF + WHATSAPP)
+// ══════════════════════════════════════════════════════
+const NOVEDAD_CLASE_PRESETS = [
+  { icon: '🎒', label: 'No trajo su material (libro, cuaderno, esferos, etc.)' },
+  { icon: '📓', label: 'No trajo tarea / deber' },
+  { icon: '✍️', label: 'No trabajó en clases' },
+  { icon: '🚫', label: 'No acató disposiciones del docente' },
+  { icon: '🎮', label: 'Estaba jugando en hora clase' },
+  { icon: '📄', label: 'No presentó la actividad en clase' },
+  { icon: '🗣️', label: 'Estuvo conversando / hablando en clase' },
+  { icon: '🍔', label: 'Estuvo comiendo en hora clase' },
+  { icon: '🔀', label: 'Estuvo haciendo otras actividades ajenas a la clase' },
+  { icon: '🏃', label: 'Se levantó del puesto o interrumpió la clase sin permiso' },
+  { icon: '📱', label: 'Distracción con objetos / dispositivos en clase' }
+];
+
+const NOVEDAD_HORAS_OPTS = [
+  '1ra Hora', '2da Hora', '3ra Hora', '4ta Hora', '5ta Hora', '6ta Hora', '7ma Hora',
+  'Formación / Minuto Cívico', 'Recreo', 'Toda la jornada'
+];
+
+function getStudentNovedadesClase(si, allTrims) {
+  if (!S.novedadesClase || !Array.isArray(S.novedadesClase[si])) return [];
+  const curT = S.currentTrimestre || S.periodo || '1er Trimestre';
+  const list = S.novedadesClase[si].filter(n => {
+    if (allTrims) return true;
+    return !n.trimestre || n.trimestre === curT;
+  });
+  return list.slice().sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
+}
+
+function toggleNovedadChip(btn) {
+  if (!btn) return;
+  const isSel = btn.getAttribute('data-selected') === '1';
+  if (isSel) {
+    btn.setAttribute('data-selected', '0');
+    btn.style.background = 'var(--bg-card)';
+    btn.style.color = 'var(--text-main)';
+    btn.style.borderColor = 'var(--border-color)';
+  } else {
+    btn.setAttribute('data-selected', '1');
+    btn.style.background = '#fef2f2';
+    btn.style.color = '#b91c1c';
+    btn.style.borderColor = '#ef4444';
+  }
+}
+
+function openNovedadClaseModal(si) {
+  const stName = S.students[si] || `Estudiante ${si + 1}`;
+  const today = new Date().toISOString().slice(0, 10);
+  const matOptions = [...new Set([...getMats(), 'Educación Física', 'Inglés', 'General / Tutoría'])];
+
+  const chipsHtml = NOVEDAD_CLASE_PRESETS.map((p, idx) => `
+    <button type="button" class="nov-chip-btn" data-selected="0" data-label="${escVal(p.label)}"
+      onclick="toggleNovedadChip(this)"
+      style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:8px;border:1.5px solid var(--border-color);background:var(--bg-card);color:var(--text-main);font-size:0.77rem;font-weight:700;cursor:pointer;text-align:left;transition:all 0.12s ease">
+      <span>${p.icon}</span><span>${escHTML(p.label)}</span>
+    </button>
+  `).join('');
+
+  showModal(
+    `📝 Registrar Novedad en Hora Clase — ${escHTML(stName)}`,
+    `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-bottom:12px">
+      <div>
+        <label style="font-weight:800;font-size:0.78rem;display:block;margin-bottom:4px">📅 Fecha:</label>
+        <input type="date" id="novFecha" value="${today}" style="width:100%;padding:7px 8px;border-radius:6px;border:1.5px solid var(--border-color);font-weight:700"/>
+      </div>
+      <div>
+        <label style="font-weight:800;font-size:0.78rem;display:block;margin-bottom:4px">⏰ Hora Clase:</label>
+        <select id="novHora" style="width:100%;padding:7px 8px;border-radius:6px;border:1.5px solid var(--border-color);font-weight:700">
+          ${NOVEDAD_HORAS_OPTS.map(h => `<option value="${escVal(h)}">${escHTML(h)}</option>`).join('')}
+        </select>
+      </div>
+      <div>
+        <label style="font-weight:800;font-size:0.78rem;display:block;margin-bottom:4px">📚 Asignatura:</label>
+        <select id="novMateria" style="width:100%;padding:7px 8px;border-radius:6px;border:1.5px solid var(--border-color);font-weight:700">
+          ${matOptions.map(m => `<option value="${escVal(m)}">${escHTML(m)}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+
+    <label style="font-weight:800;font-size:0.8rem;display:block;margin-bottom:6px">⚡ Selecciona una o varias novedades (clic para marcar):</label>
+    <div id="novChipsContainer" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;max-height:190px;overflow-y:auto;padding:8px;background:var(--bg-card-subtle);border:1px solid var(--border-color);border-radius:8px">
+      ${chipsHtml}
+    </div>
+
+    <label style="font-weight:800;font-size:0.8rem;display:block;margin-bottom:4px">✏️ Otra novedad u observación adicional (opcional):</label>
+    <textarea id="novDetalle" rows="3" placeholder="Ej: No trajo el libro de Lengua ni el cuaderno; estuvo conversando y jugando durante la explicación..." style="width:100%;padding:8px 10px;border-radius:8px;border:1.5px solid var(--border-color);font-size:0.84rem;box-sizing:border-box"></textarea>
+
+    <div style="font-size:0.74rem;color:var(--text-muted);margin-top:8px">
+      🖨️ Las novedades guardadas aparecerán automáticamente en la libreta, al <strong>Descargar / Imprimir Informe PDF</strong> y al enviar por <strong>WhatsApp</strong>.
+    </div>
+    `,
+    '💾 Guardar Novedad',
+    () => {
+      const fecha = document.getElementById('novFecha')?.value || today;
+      const hora = document.getElementById('novHora')?.value || '1ra Hora';
+      const materia = document.getElementById('novMateria')?.value || 'General / Tutoría';
+      const detalle = (document.getElementById('novDetalle')?.value || '').trim();
+
+      const selectedLabels = Array.from(document.querySelectorAll('#novChipsContainer .nov-chip-btn[data-selected="1"]'))
+        .map(el => el.getAttribute('data-label'))
+        .filter(Boolean);
+
+      if (selectedLabels.length === 0 && !detalle) {
+        toast('⚠️ Selecciona al menos una novedad o escribe una observación.', '#d97706');
+        return;
+      }
+
+      if (!S.novedadesClase) S.novedadesClase = {};
+      if (!Array.isArray(S.novedadesClase[si])) S.novedadesClase[si] = [];
+
+      const curT = S.currentTrimestre || S.periodo || '1er Trimestre';
+      const tipoTxt = selectedLabels.length > 0 ? selectedLabels.join(' · ') : 'Observación en hora clase';
+
+      S.novedadesClase[si].unshift({
+        id: 'nov_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        fecha,
+        hora,
+        materia,
+        tipo: tipoTxt,
+        detalle,
+        trimestre: curT
+      });
+
+      closeModal();
+      saveData();
+      rpShowOne(si);
+      toast(`📝 Novedad registrada para ${stName.split(' ')[0]} (${hora} · ${materia})`, '#16a34a');
+    },
+    'btn-danger'
+  );
+}
+
+function deleteStudentNovedadClase(si, novId) {
+  if (!S.novedadesClase || !Array.isArray(S.novedadesClase[si])) return;
+  S.novedadesClase[si] = S.novedadesClase[si].filter(n => n.id !== novId);
+  saveData();
+  rpShowOne(si);
+  toast('🗑️ Novedad eliminada de la libreta', '#dc2626');
+}
+
+function buildNovedadesClasePrintHTML(si) {
+  const novs = getStudentNovedadesClase(si);
+  const headerHtml = `
+    <div style="font-size:0.78rem;font-weight:900;color:#9f1239;margin-bottom:4px;border-bottom:1px solid #fda4af;padding-bottom:2px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">
+      <span>📝 Registro de Novedades en Hora Clase (Seguimiento Conductual y Académico):</span>
+      <span style="font-size:0.68rem;font-weight:800;color:${novs.length > 0 ? '#9f1239' : '#15803d'};background:${novs.length > 0 ? '#fff1f2' : '#f0fdf4'};padding:1px 6px;border-radius:4px;border:1px solid ${novs.length > 0 ? '#fda4af' : '#86efac'}">
+        ${novs.length > 0 ? `${novs.length} ${novs.length === 1 ? 'novedad registrada' : 'novedades registradas'}` : '✅ Sin novedades'}
+      </span>
+    </div>
+  `;
+
+  if (!novs.length) {
+    return headerHtml + `<div style="font-size:0.70rem;color:#15803d;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:5px;padding:5px 8px;font-weight:700">✅ El estudiante no presenta novedades disciplinarias ni de incumplimiento de materiales/tareas en hora clase.</div>`;
+  }
+
+  return headerHtml + `
+    <table style="width:100%;border-collapse:collapse;font-size:0.69rem;margin-top:3px">
+      <thead>
+        <tr style="background:#9f1239;color:#ffffff">
+          <th style="padding:4px 6px;border:1px solid #9f1239;text-align:center;width:78px">Fecha</th>
+          <th style="padding:4px 6px;border:1px solid #9f1239;text-align:left;width:130px">Hora / Asignatura</th>
+          <th style="padding:4px 6px;border:1px solid #9f1239;text-align:left">Novedad Presentada y Observación</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${novs.map((n, idx) => `
+          <tr style="background:${idx % 2 === 0 ? '#fff5f5' : '#ffffff'}">
+            <td style="padding:4px 6px;border:1px solid #fecdd3;text-align:center;font-weight:800;color:#881337;white-space:nowrap">${escHTML(typeof formatDate === 'function' ? formatDate(n.fecha) : n.fecha)}</td>
+            <td style="padding:4px 6px;border:1px solid #fecdd3;color:#0f172a"><strong>${escHTML(n.hora)}</strong><br><span style="color:#475569;font-size:0.65rem">${escHTML(n.materia)}</span></td>
+            <td style="padding:4px 6px;border:1px solid #fecdd3;color:#0f172a">
+              <strong style="color:#9f1239">${escHTML(n.tipo)}</strong>
+              ${n.detalle ? `<div style="margin-top:2px;color:#334155;font-style:italic">Obs.: ${escHTML(n.detalle)}</div>` : ''}
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  `;
 }
 
 function buildStudentCard(si) {
@@ -17253,6 +17442,9 @@ function buildStudentCard(si) {
             }
             return '';
           })()}
+          <button class="btn" onclick="openNovedadClaseModal(${si})" style="background:#e11d48;color:#ffffff;font-weight:800;padding:8px 14px;border-radius:8px;box-shadow:0 3px 10px rgba(225,29,72,0.3);display:inline-flex;align-items:center;gap:6px" title="Registrar novedades en hora clase (sin material, sin tarea, conversando, jugando, etc.)">
+            <span style="font-size:1.05rem">📝</span> + Novedad en Clase
+          </button>
           <button class="btn" onclick="openAtencionForStudent(${si})" style="background:#d97706;color:#ffffff;font-weight:800;padding:8px 14px;border-radius:8px;box-shadow:0 3px 10px rgba(217,119,6,0.3);display:inline-flex;align-items:center;gap:6px" title="Registrar atención, citación o ver historial de visitas">
             <span style="font-size:1.1rem">💬</span> Citar / Atención Padres
           </button>
@@ -17349,6 +17541,44 @@ function buildStudentCard(si) {
         </div>
 
       </div>
+
+      <!-- ══ NOVEDADES REGISTRADAS EN HORA CLASE (SE IMPRIMEN EN LA LIBRETA Y PDF) ══ -->
+      ${(() => {
+        const novs = getStudentNovedadesClase(si);
+        return `
+          <div style="background:${novs.length > 0 ? '#fff1f2' : 'var(--bg-card-subtle)'};border:1.5px solid ${novs.length > 0 ? '#fda4af' : 'var(--border-color)'};border-radius:12px;padding:14px 16px;margin-bottom:20px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:${novs.length > 0 ? '10px' : '4px'}">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span style="font-size:0.9rem;font-weight:900;color:${novs.length > 0 ? '#9f1239' : 'var(--text-main)'}">📝 Novedades Registradas en Hora Clase</span>
+                <span style="font-size:0.72rem;font-weight:800;padding:2px 8px;border-radius:99px;background:${novs.length > 0 ? '#e11d48' : '#16a34a'};color:#fff">
+                  ${novs.length} ${novs.length === 1 ? 'novedad' : 'novedades'}
+                </span>
+              </div>
+              <button class="btn no-print" onclick="openNovedadClaseModal(${si})" style="background:#e11d48;color:#fff;font-weight:800;font-size:0.76rem;padding:5px 12px;border-radius:8px;border:none;cursor:pointer">
+                ➕ Registrar Novedad
+              </button>
+            </div>
+            ${novs.length > 0 ? `
+              <div style="display:flex;flex-direction:column;gap:8px">
+                ${novs.map(n => `
+                  <div style="background:#ffffff;border:1px solid #fecdd3;border-left:4px solid #e11d48;border-radius:8px;padding:8px 12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+                    <div style="flex:1;min-width:0">
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+                        <span style="font-size:0.72rem;font-weight:800;background:#ffe4e6;color:#9f1239;padding:1px 7px;border-radius:6px">📅 ${escHTML(typeof formatDate === 'function' ? formatDate(n.fecha) : n.fecha)}</span>
+                        <span style="font-size:0.72rem;font-weight:800;background:#eff6ff;color:#1d4ed8;padding:1px 7px;border-radius:6px">⏰ ${escHTML(n.hora)}</span>
+                        <span style="font-size:0.72rem;font-weight:800;background:#f1f5f9;color:#334155;padding:1px 7px;border-radius:6px">📚 ${escHTML(n.materia)}</span>
+                      </div>
+                      <div style="font-size:0.82rem;font-weight:800;color:#881337;line-height:1.35">${escHTML(n.tipo)}</div>
+                      ${n.detalle ? `<div style="font-size:0.77rem;color:#475569;margin-top:3px;font-style:italic">Obs.: ${escHTML(n.detalle)}</div>` : ''}
+                    </div>
+                    <button class="btn btn-outline no-print" onclick="deleteStudentNovedadClase(${si}, '${esc(n.id)}')" style="padding:3px 7px;font-size:0.75rem;color:#dc2626;border-color:#fca5a5;flex-shrink:0" title="Eliminar esta novedad">🗑</button>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `<div style="font-size:0.78rem;color:var(--text-muted)">✅ Sin novedades registradas en hora clase en este trimestre. Haz clic en <strong>➕ Registrar Novedad</strong> si deseas anotar incumplimiento de materiales, tareas o disciplina.</div>`}
+          </div>
+        `;
+      })()}
 
       <!-- ══ DESGLOSE DETALLADO DE ACTIVIDADES POR ASIGNATURA ══ -->
       <div style="font-size:0.92rem;font-weight:900;margin-bottom:12px;color:var(--text-main);display:flex;align-items:center;gap:8px">
@@ -17533,6 +17763,17 @@ function shareWhatsApp(si) {
       lines.push(`• *${w.mat}* ${w.act ? '(' + w.act + ': ' + w.score + ')' : ': ' + w.avg + ' pts'} — ${w.note}`);
     });
     lines.push(`💡 *Compromiso:* Supervisar tareas diarias y apoyar plan de mejora pedagógica.`);
+  }
+
+  // Novedades en hora clase
+  const novsClase = getStudentNovedadesClase(si);
+  if (novsClase.length > 0) {
+    lines.push(``);
+    lines.push(`───────────────────────────────`);
+    lines.push(`📝 *NOVEDADES EN HORA CLASE (${novsClase.length}):*`);
+    novsClase.slice(0, 6).forEach(n => {
+      lines.push(`• *${n.fecha} (${n.hora} · ${n.materia}):* ${n.tipo}${n.detalle ? ` — _${n.detalle}_` : ''}`);
+    });
   }
 
   // Asistencia
