@@ -3940,6 +3940,8 @@ body.in-focus-mode {
           <option value="prom-pi">Proyecto Interdisciplinar: Pienso, Creo y Actúo con la IA</option>
           <option value="exam-only">📝 Nota del Examen / Evaluación Sumativa (s/10)</option>
           <option value="prom-week">Promedio de una Semana Específica</option>
+          <option value="week-activities">➕ Actividades de una Semana (Formato Orozco: 7+8+10)</option>
+          <option value="all-weeks-activities">🚀 Todas las Semanas Formativas (Actividades 7+8+10 en bloque)</option>
           <option value="col">Actividad Individual (Lección, Tarea, Taller...)</option>
           <option value="all-mats">📊 Consolidado Completo (Todas las Asignaturas)</option>
         </select>
@@ -4002,6 +4004,13 @@ body.in-focus-mode {
           </div>
         </div>
         <button onclick="document.getElementById('expAutoPanel').style.display='none'" style="background:none;border:none;font-size:1.2rem;cursor:pointer;color:#64748b">✕</button>
+      </div>
+
+      <div style="margin-bottom:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <label style="font-size:0.78rem;display:inline-flex;align-items:center;gap:6px;cursor:pointer;background:#fef9c3;border:1px solid #facc15;color:#854d0e;padding:6px 10px;border-radius:6px;font-weight:700">
+          <input type="checkbox" id="expAppendPlus" onchange="expRefresh()">
+          ➕ Anexar con "+" a la nota que ya existe en Orozco (ej: si ya tiene 10.00 ➔ queda 10+8)
+        </label>
       </div>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:14px;margin-bottom:12px">
@@ -17813,6 +17822,45 @@ function getStudentWeekAvg(si, mName, weekName) {
   return vals.length ? trunc2(vals.reduce((a,b) => a + b, 0) / vals.length) : null;
 }
 
+function formatOrozcoActivityNum(n) {
+  const t = trunc2(n);
+  const f = parseFloat(t);
+  return isNaN(f) ? String(t) : String(f);
+}
+
+function getStudentWeekActivitiesOrozco(si, mName, weekName) {
+  const mat = S.mats[mName];
+  if (!mat) return '';
+  const cols = (mat.cols && mat.cols[weekName]) || [];
+  const g = (mat.grades && mat.grades[si]) || {};
+  const parts = [];
+  cols.forEach(col => {
+    const v = g[weekName + '||' + col.name];
+    if (v === undefined || v === '' || v === null) return;
+    const n = parseFloat(String(v).replace(',', '.'));
+    if (!isNaN(n)) parts.push(formatOrozcoActivityNum(n));
+  });
+  return parts.join('+');
+}
+
+function getFormativeWeeksList(mName) {
+  const mat = S.mats[mName];
+  if (!mat || !Array.isArray(mat.weeks)) return [];
+  const list = [];
+  mat.weeks.forEach((w, wi) => {
+    const wName = getWeekName(w);
+    const isSumWeek = (wi > 0 && /SUMATIV|EXAMEN TRIMESTRAL/i.test(wName) && !/NUTRI-VIDA/i.test(wName));
+    if (isSumWeek) return;
+    const cols = (mat.cols && mat.cols[wName]) || [];
+    if (!cols.length) return;
+    const wp = getWeekDisplayParts(w, wi);
+    const shortLabel = wp.badge || wp.topic || `Semana ${list.length + 1}`;
+    const fullLabel = wp.badge ? `${wp.badge}: ${wp.topic}` : wp.topic;
+    list.push({ name: wName, shortLabel, fullLabel, actCount: cols.length });
+  });
+  return list;
+}
+
 function getStudentActivityGrade(si, mName, weekName, colName) {
   const mat = S.mats[mName];
   if (!mat) return '';
@@ -17934,7 +17982,7 @@ function expGetDecimalFormat() {
 function expFormatVal(v) {
   if (v === null || v === undefined || v === '' || v === '—') return '';
   const s = String(v).trim();
-  return expGetDecimalFormat() === 'comma' ? s.replace('.', ',') : s.replace(',', '.');
+  return expGetDecimalFormat() === 'comma' ? s.replace(/\./g, ',') : s.replace(/,/g, '.');
 }
 
 function expGetRowsData() {
@@ -17953,14 +18001,16 @@ function expGetRowsData() {
   }
 
   const isAllMats = type === 'all-mats';
+  const isAllWeeks = type === 'all-weeks-activities';
   const matsList = getMats();
+  const formativeWeeks = isAllWeeks ? getFormativeWeeksList(mName) : [];
 
   const rows = indices.map((si, pos) => {
     const name = S.students[si] || `Estudiante ${si+1}`;
     const isEx = isStudentExcludedFromGrades(si);
 
     if (isEx && includeWithdrawn) {
-      return { pos: pos+1, si, name, val: '', rawVal: '', valsByMat: {} };
+      return { pos: pos+1, si, name, val: '', rawVal: '', valsByMat: {}, valsByWeek: {}, weekVals: formativeWeeks.map(() => '') };
     }
 
     if (isAllMats) {
@@ -17977,6 +18027,16 @@ function expGetRowsData() {
       });
       const genAvg = numAvgs.length ? expFormatVal(trunc2(numAvgs.reduce((a,b)=>a+b,0) / numAvgs.length)) : '';
       return { pos: pos+1, si, name, val: genAvg, rawVal: genAvg, valsByMat };
+    }
+
+    if (isAllWeeks) {
+      const valsByWeek = {};
+      const weekVals = formativeWeeks.map(w => {
+        const formattedW = expFormatVal(getStudentWeekActivitiesOrozco(si, mName, w.name));
+        valsByWeek[w.name] = formattedW;
+        return formattedW;
+      });
+      return { pos: pos+1, si, name, val: weekVals.join('\t'), rawVal: weekVals.join('\t'), valsByWeek, weekVals };
     }
 
     const calc = getStudentTrimestreCalc(si, mName);
@@ -17999,6 +18059,8 @@ function expGetRowsData() {
     } else if (type === 'prom-week') {
       const wAvg = getStudentWeekAvg(si, mName, weekName);
       rawVal = wAvg !== null ? wAvg : '';
+    } else if (type === 'week-activities') {
+      rawVal = getStudentWeekActivitiesOrozco(si, mName, weekName);
     } else if (type === 'col') {
       rawVal = getStudentActivityGrade(si, mName, weekName, colName);
     }
@@ -18007,14 +18069,39 @@ function expGetRowsData() {
     return { pos: pos+1, si, name, val: formatted, rawVal };
   });
 
-  return { rows, type, mName, weekName, colName, isAllMats, matsList };
+  return { rows, type, mName, weekName, colName, isAllMats, isAllWeeks, matsList, formativeWeeks };
+}
+
+function expGetExportLabel(data) {
+  if (data.isAllMats) return 'Consolidado';
+  if (data.isAllWeeks) return `${data.mName} - Todas las Semanas (${data.formativeWeeks.length} col. formato +)`;
+  if (data.type === 'prom-pi') return 'PROYECTO INTERDISCIPLINAR (PROMEDIO FINAL)';
+  if (data.type === 'exam-only') return `${data.mName} (EXAMEN SUMATIVO)`;
+  if (data.type === 'week-activities') {
+    const sel = document.getElementById('expWeek');
+    const wTitle = sel && sel.selectedOptions && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : data.weekName;
+    return `${data.mName} - ${wTitle} (Actividades +)`;
+  }
+  return `${data.mName} (${data.type})`;
+}
+
+function expBuildScriptForCurrentData(data) {
+  const label = expGetExportLabel(data);
+  const appendPlus = document.getElementById('expAppendPlus')?.checked || false;
+  if (data.isAllWeeks) {
+    const matrix = data.rows.map(r => r.weekVals || []);
+    const colLabels = data.formativeWeeks.map(w => w.shortLabel);
+    return { script: expBuildOrozcoMultiColScript(matrix, colLabels, label, appendPlus), label };
+  }
+  const vals = data.rows.map(r => r.val);
+  return { script: expBuildOrozcoScript(vals, label, appendPlus), label };
 }
 
 function expRefresh() {
   const type = document.getElementById('expType')?.value || 'prom-trim';
   const weekWrap = document.getElementById('expWeekWrap');
   const colWrap = document.getElementById('expColWrap');
-  if (weekWrap) weekWrap.style.display = (type === 'prom-week' || type === 'col') ? '' : 'none';
+  if (weekWrap) weekWrap.style.display = (type === 'prom-week' || type === 'week-activities' || type === 'col') ? '' : 'none';
   if (colWrap) colWrap.style.display = type === 'col' ? '' : 'none';
 
   const data = expGetRowsData();
@@ -18041,16 +18128,37 @@ function expRefresh() {
         <td style="text-align:center;font-family:var(--font-mono);font-weight:800;color:var(--primary);background:rgba(37,99,235,0.05)">${r.val || '—'}</td>
       </tr>
     `).join('');
-  } else {
-    const valHeaderLabel = data.type === 'prom-pi'
-      ? 'Promedio Final PI (/10)'
-      : (data.type === 'exam-only' ? `Nota Examen (${escHTML(data.mName)})` : `Valor (${escHTML(data.mName)})`);
+  } else if (data.isAllWeeks) {
     if (thead) {
       thead.innerHTML = `
         <tr>
           <th style="width:40px">#</th>
           <th>Estudiante</th>
-          <th id="expValHeader" style="width:170px;text-align:center">${valHeaderLabel}</th>
+          ${data.formativeWeeks.map(w => `<th style="text-align:center;font-size:0.75rem" title="${escHTML(w.fullLabel)}">${escHTML(w.shortLabel)}<div style="font-size:0.65rem;font-weight:500;opacity:0.75">(${w.actCount} act.)</div></th>`).join('')}
+        </tr>
+      `;
+    }
+    tbody.innerHTML = data.rows.map(r => `
+      <tr>
+        <td style="color:var(--text-muted)">${r.pos}</td>
+        <td style="font-weight:600">${escHTML(r.name)}</td>
+        ${data.formativeWeeks.map(w => `<td style="text-align:center;font-family:var(--font-mono);font-weight:800;color:var(--primary)">${r.valsByWeek[w.name] || '—'}</td>`).join('')}
+      </tr>
+    `).join('');
+  } else {
+    const valHeaderLabel = data.type === 'prom-pi'
+      ? 'Promedio Final PI (/10)'
+      : (data.type === 'exam-only'
+          ? `Nota Examen (${escHTML(data.mName)})`
+          : (data.type === 'week-activities'
+              ? `Actividades Orozco (7+8+10)`
+              : `Valor (${escHTML(data.mName)})`));
+    if (thead) {
+      thead.innerHTML = `
+        <tr>
+          <th style="width:40px">#</th>
+          <th>Estudiante</th>
+          <th id="expValHeader" style="width:190px;text-align:center">${valHeaderLabel}</th>
           <th style="width:60px;text-align:center">Copiar</th>
         </tr>
       `;
@@ -18070,17 +18178,11 @@ function expRefresh() {
   // Si el panel de Auto-Relleno para Sistema Orozco está abierto, sincronizar su etiqueta y marcador al instante
   const autoPanel = document.getElementById('expAutoPanel');
   if (autoPanel && autoPanel.style.display !== 'none') {
-    const vals = data.rows.map(r => r.val);
-    const label = data.isAllMats
-      ? 'Consolidado'
-      : (data.type === 'prom-pi'
-          ? 'PROYECTO INTERDISCIPLINAR (PROMEDIO FINAL)'
-          : (data.type === 'exam-only' ? `${data.mName} (EXAMEN SUMATIVO)` : `${data.mName} (${data.type})`));
-    const script = expBuildOrozcoScript(vals, label);
+    const built = expBuildScriptForCurrentData(data);
     const bLink = document.getElementById('bookmarkletLink');
-    if (bLink) bLink.href = 'javascript:' + encodeURIComponent(script);
+    if (bLink) bLink.href = 'javascript:' + encodeURIComponent(built.script);
     const badge = document.getElementById('expAutoBadge');
-    if (badge) badge.textContent = label;
+    if (badge) badge.textContent = built.label;
   }
 }
 
@@ -18110,6 +18212,10 @@ function expCopyTSV() {
     const header = ['#', 'Estudiante', ...data.matsList, 'Promedio General'].join('\t');
     const lines = data.rows.map(r => [r.pos, r.name, ...data.matsList.map(m => r.valsByMat[m] || ''), r.val || ''].join('\t'));
     text = header + '\n' + lines.join('\n');
+  } else if (data.isAllWeeks) {
+    const header = ['#', 'Estudiante', ...data.formativeWeeks.map(w => w.shortLabel)].join('\t');
+    const lines = data.rows.map(r => [r.pos, r.name, ...data.formativeWeeks.map(w => r.valsByWeek[w.name] || '')].join('\t'));
+    text = header + '\n' + lines.join('\n');
   } else {
     text = data.rows.map(r => `${r.name}\t${r.val}`).join('\n');
   }
@@ -18133,6 +18239,11 @@ function expExportXLSX() {
     const rows = data.rows.map(r => [r.pos, r.name, ...data.matsList.map(m => r.valsByMat[m] || ''), r.val || '']);
     const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
     XLSX.utils.book_append_sheet(wb, ws, 'Consolidado');
+  } else if (data.isAllWeeks) {
+    const headers = ['N°', 'Nómina de Estudiantes', ...data.formativeWeeks.map(w => w.shortLabel)];
+    const rows = data.rows.map(r => [r.pos, r.name, ...data.formativeWeeks.map(w => r.valsByWeek[w.name] || '')]);
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+    XLSX.utils.book_append_sheet(wb, ws, (data.mName + '_Semanas').slice(0, 31));
   } else {
     const headers = ['N°', 'Nómina de Estudiantes', `${data.mName} - ${data.type}`];
     const rows = data.rows.map(r => [r.pos, r.name, r.val]);
@@ -18145,10 +18256,22 @@ function expExportXLSX() {
   toast(`💾 Archivo Excel generado: ${fileName}`, '#16a34a');
 }
 
-function expBuildOrozcoScript(vals, label) {
+function expBuildOrozcoScript(vals, label, appendPlus) {
   return `(function(){
   var vals = ${JSON.stringify(vals)};
   var label = ${JSON.stringify(label || 'Notas')};
+  var appendPlus = ${Boolean(appendPlus)};
+
+  function cleanNumStr(s) {
+    return String(s || '').trim().split('+').map(function(p){
+      p = p.trim();
+      if (!p) return '';
+      var n = parseFloat(p.replace(',', '.'));
+      if (isNaN(n)) return p;
+      var out = String(parseFloat(n.toFixed(2)));
+      return p.indexOf(',') !== -1 ? out.replace('.', ',') : out;
+    }).filter(Boolean).join('+');
+  }
 
   function fillColumn(targetInput) {
     if (!targetInput) return;
@@ -18179,7 +18302,13 @@ function expBuildOrozcoScript(vals, label) {
     var count = 0;
     inputsToFill.forEach(function(inp, idx) {
       if (idx < vals.length && vals[idx] !== '' && vals[idx] !== undefined) {
-        inp.value = vals[idx];
+        var nextVal = vals[idx];
+        if (appendPlus) {
+          var existing = cleanNumStr(inp.value);
+          var addition = cleanNumStr(nextVal);
+          nextVal = existing ? (existing + '+' + addition) : addition;
+        }
+        inp.value = nextVal;
         inp.dispatchEvent(new Event('input', { bubbles: true }));
         inp.dispatchEvent(new Event('change', { bubbles: true }));
         inp.dispatchEvent(new Event('blur', { bubbles: true }));
@@ -18226,19 +18355,103 @@ function expBuildOrozcoScript(vals, label) {
 })();`;
 }
 
+function expBuildOrozcoMultiColScript(matrix, colLabels, label) {
+  return `(function(){
+  var matrix = ${JSON.stringify(matrix)};
+  var colLabels = ${JSON.stringify(colLabels || [])};
+  var label = ${JSON.stringify(label || 'Semanas')};
+
+  function fillMatrix(targetInput) {
+    if (!targetInput) return;
+    var td = targetInput.closest('td');
+    var tr = targetInput.closest('tr');
+    var table = targetInput.closest('table');
+    if (!td || !tr || !table) {
+      alert('⚠️ No se detectó la tabla de Sistema Orozco. Haz clic dentro de la 1ra casilla de Semana 1.');
+      return;
+    }
+
+    var startColIdx = Array.from(tr.children).indexOf(td);
+    var rows = Array.from(table.querySelectorAll('tr'));
+    var startRowIdx = rows.indexOf(tr);
+    var filledCells = 0;
+    var filledRows = 0;
+    var rowPtr = 0;
+
+    for (var r = startRowIdx; r < rows.length && rowPtr < matrix.length; r++) {
+      var row = rows[r];
+      var firstCell = row.children[startColIdx];
+      var firstInp = firstCell && (firstCell.querySelector('input:not([type=hidden]):not([readonly]):not([disabled])') || (firstCell.tagName === 'INPUT' ? firstCell : null));
+      if (!firstInp) continue;
+
+      var weekVals = matrix[rowPtr] || [];
+      for (var c = 0; c < weekVals.length; c++) {
+        var val = weekVals[c];
+        if (val === '' || val === undefined || val === null) continue;
+        var cell = row.children[startColIdx + c];
+        if (!cell) continue;
+        var inp = cell.querySelector('input:not([type=hidden]):not([readonly]):not([disabled])') || (cell.tagName === 'INPUT' ? cell : null);
+        if (!inp) continue;
+        inp.value = val;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+        inp.dispatchEvent(new Event('blur', { bubbles: true }));
+        if (window.Event && Event.fire) {
+          try { Event.fire(inp, 'change'); } catch(e){}
+        }
+        inp.style.backgroundColor = '#dcfce7';
+        inp.style.transition = 'background-color 0.4s';
+        filledCells++;
+      }
+      filledRows++;
+      rowPtr++;
+    }
+
+    alert('✅ ¡Éxito! Se auto-rellenaron ' + filledCells + ' casilleros (' + filledRows + ' estudiantes × ' + colLabels.length + ' semanas) de [' + label + '] en Sistema Orozco.');
+  }
+
+  var active = document.activeElement;
+  if (active && (active.tagName === 'INPUT' || active.tagName === 'SELECT')) {
+    fillMatrix(active);
+  } else {
+    var banner = document.createElement('div');
+    banner.id = '_orozco_banner';
+    banner.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:999999;background:#1e40af;color:#fff;padding:12px 24px;border-radius:10px;font-family:sans-serif;font-size:14px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,0.35);cursor:pointer;text-align:center;border:2px solid #93c5fd';
+    banner.innerHTML = '👉 <b>HAZ CLIC EN LA 1ra CASILLA DE SEMANA 1</b> (Estudiante #1) para rellenar ' + colLabels.length + ' semanas en bloque<br><span style="font-size:11px;opacity:0.85;font-weight:400">(Clic aquí para cancelar)</span>';
+    document.body.appendChild(banner);
+
+    function clickHandler(e) {
+      var target = e.target;
+      if (target.id === '_orozco_banner' || target.closest('#_orozco_banner')) {
+        if (banner.parentNode) banner.parentNode.removeChild(banner);
+        document.removeEventListener('click', clickHandler, true);
+        return;
+      }
+      var inp = target.tagName === 'INPUT' ? target : target.querySelector('input');
+      if (inp) {
+        e.preventDefault();
+        e.stopPropagation();
+        document.removeEventListener('click', clickHandler, true);
+        if (banner.parentNode) banner.parentNode.removeChild(banner);
+        fillMatrix(inp);
+      }
+    }
+    document.addEventListener('click', clickHandler, true);
+  }
+})();`;
+}
+
 function expOpenAutoPanel() {
   const data = expGetRowsData();
-  const vals = data.rows.map(r => r.val);
-  const label = data.isAllMats ? 'Consolidado' : `${data.mName} (${data.type})`;
-  const script = expBuildOrozcoScript(vals, label);
+  const built = expBuildScriptForCurrentData(data);
 
   const bLink = document.getElementById('bookmarkletLink');
   if (bLink) {
-    bLink.href = 'javascript:' + encodeURIComponent(script);
+    bLink.href = 'javascript:' + encodeURIComponent(built.script);
   }
 
   const badge = document.getElementById('expAutoBadge');
-  if (badge) badge.textContent = label;
+  if (badge) badge.textContent = built.label;
 
   const panel = document.getElementById('expAutoPanel');
   if (panel) {
@@ -18249,15 +18462,13 @@ function expOpenAutoPanel() {
 
 function expCopyScriptToClipboard() {
   const data = expGetRowsData();
-  const vals = data.rows.map(r => r.val);
-  const label = data.isAllMats ? 'Consolidado' : `${data.mName} (${data.type})`;
-  const script = expBuildOrozcoScript(vals, label);
+  const built = expBuildScriptForCurrentData(data);
 
-  navigator.clipboard.writeText(script).then(() => {
+  navigator.clipboard.writeText(built.script).then(() => {
     toast('📋 ¡Código copiado! Pégalo en la Consola (F12) de Sistema Orozco y presiona Enter.', '#16a34a');
   }).catch(() => {
     const ta = document.createElement('textarea');
-    ta.value = script;
+    ta.value = built.script;
     document.body.appendChild(ta);
     ta.select();
     document.execCommand('copy');
