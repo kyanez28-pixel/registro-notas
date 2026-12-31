@@ -8779,7 +8779,7 @@ body.in-focus-mode {
       </div>
       <div style="display:flex;align-items:center;gap:10px">
         <div style="display:inline-flex;background:rgba(255,255,255,0.16);padding:3px;border-radius:9px;gap:4px;border:1px solid rgba(255,255,255,0.28)"><button id="microTabT1" type="button" onclick="switchMicrocurriculoTab(1)" style="border:none;padding:6px 12px;border-radius:7px;font-weight:800;font-size:0.78rem;cursor:pointer;background:transparent;color:#fff">📘 1er Trimestre</button><button id="microTabT2" type="button" onclick="switchMicrocurriculoTab(2)" style="border:none;padding:6px 12px;border-radius:7px;font-weight:800;font-size:0.78rem;cursor:pointer;background:#16a34a;color:#fff">📗 2do Trimestre (13 Sem.)</button></div>
-        <a id="microDownloadDocxBtn" href="./planificacion LENGUA_2do_TRIMESTRE final_13semanas.docx" download class="btn" style="background:#047857;color:#fff;border:none;font-weight:800;font-size:0.82rem;padding:8px 16px;border-radius:8px;text-decoration:none;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(0,0,0,0.2)">
+        <a id="microDownloadDocxBtn" href="./planificacion LENGUA_2do_TRIMESTRE final.docx" download class="btn" style="background:#047857;color:#fff;border:none;font-weight:800;font-size:0.82rem;padding:8px 16px;border-radius:8px;text-decoration:none;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(0,0,0,0.2)">
           📥 Descargar Word (.docx)
         </a>
         <button class="btn" onclick="printMicrocurriculo()" style="background:#fff;color:#1e3a8a;border:none;font-weight:900;font-size:0.82rem;padding:8px 16px;border-radius:8px;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(0,0,0,0.15)">
@@ -36878,7 +36878,7 @@ function switchMicrocurriculoTab(tabNum) {
   if (dlBtn) {
     dlBtn.href = (_activeMicroTab === 1)
       ? './PLANIFICACION_MICROCURRICULAR_7MO_LENGUA_1ER_TRIMESTRE final.docx'
-      : './planificacion LENGUA_2do_TRIMESTRE final_13semanas.docx';
+      : './planificacion LENGUA_2do_TRIMESTRE final.docx';
   }
 }
 
